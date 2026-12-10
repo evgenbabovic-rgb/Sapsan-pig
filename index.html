@@ -1,1 +1,238 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Свинка на Сапсане</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; font-family: 'Segoe UI', Tahoma, sans-serif; }
+  body { margin: 0; padding: 0; background: #1a2530; color: #fff; overflow: hidden; display: flex; flex-direction: column; height: 100vh; }
+  #hud { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; z-index: 10; flex-wrap: wrap; gap: 8px; }
+  .panel { background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255,255,255,0.15); border-radius: 12px; padding: 8px 14px; pointer-events: auto; backdrop-filter: blur(4px); }
+  .stat { font-size: 15px; font-weight: bold; margin: 2px 0; }
+  .coins { color: #fbbf24; font-size: 18px; }
+  .danger { color: #ef4444; }
+  .safe { color: #22c55e; }
+  button { background: #2563eb; color: white; border: none; border-radius: 8px; padding: 8px 12px; font-weight: bold; cursor: pointer; font-size: 14px; transition: 0.15s; }
+  button:hover { background: #1d4ed8; }
+  button:active { transform: scale(0.96); }
+  button:disabled { background: #475569; cursor: not-allowed; opacity: 0.7; }
+  .btn-gold { background: #d97706; }
+  .btn-gold:hover { background: #b45309; }
+  .btn-red { background: #dc2626; }
+  .btn-red:hover { background: #b91c1c; }
+  .btn-green { background: #16a34a; }
+  #controls { position: absolute; bottom: 15px; left: 10px; right: 10px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; z-index: 10; }
+  .ctrl-btn { padding: 14px 18px; font-size: 15px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.4); }
+  #hideBtn { background: #ea580c; min-width: 170px; }
+  #hideBtn:active, #hideBtn.holding { background: #9a3412; transform: scale(0.95); }
+  #modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 50; justify-content: center; align-items: center; padding: 15px; }
+  #modalBox { background: #1e293b; border: 1px solid #334155; border-radius: 16px; max-width: 520px; width: 100%; max-height: 85vh; overflow-y: auto; padding: 18px; }
+  .shop-item { display: flex; justify-content: space-between; align-items: center; background: #0f172a; padding: 10px 12px; border-radius: 10px; margin-bottom: 8px; border: 1px solid #334155; }
+  .shop-title { font-weight: bold; font-size: 15px; }
+  .shop-desc { font-size: 12px; color: #94a3b8; }
+  #banner { position: absolute; top: 90px; left: 50%; transform: translateX(-50%); background: rgba(220, 38, 38, 0.92); padding: 10px 20px; border-radius: 10px; font-weight: bold; font-size: 16px; display: none; z-index: 20; text-align: center; box-shadow: 0 4px 15px rgba(0,0,0,0.5); }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
 
+<div id="hud">
+  <div class="panel">
+    <div class="stat coins">💰 Монеты: <span id="coinVal">150</span></div>
+    <div class="stat">🚄 Скорость: <span id="speedVal">0</span> км/ч</div>
+    <div class="stat">🧤 Перчатки: <span id="gloveVal">Обычные</span></div>
+    <div class="stat">🚂 Поезд: <span id="trainVal">Обычный Сапсан</span></div>
+  </div>
+  <div class="panel" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+    <button class="btn-gold" onclick="openShop()">🛒 Магазин</button>
+    <button id="hardBtn" onclick="toggleHard()">💀 Хардкор: ВЫКЛ</button>
+  </div>
+</div>
+
+<div id="banner">⚠️ СТАНЦИЯ! ПРОВЕРЯЮЩИЙ! ЗАЖМИ «ПРЯТАТЬСЯ»!</div>
+
+<canvas id="game"></canvas>
+
+<div id="controls">
+  <button class="ctrl-btn" onclick="doTrick('jump', 15, 0.12)">🦘 Прыжок (+15)</button>
+  <button class="ctrl-btn" onclick="doTrick('salto', 45, 0.25)">🤸 Двойное сальто (+45)</button>
+  <button class="ctrl-btn" onclick="doTrick('super', 90, 0.38)">🔥 Мега-трюк (+90)</button>
+  <button class="ctrl-btn btn-gold" id="pantoBtn" onclick="shakePantograph()">⚡ Трясти пантограф</button>
+  <button class="ctrl-btn" id="hideBtn">🙈 Прятаться (Зажать)</button>
+</div>
+
+<div id="modal">
+  <div id="modalBox">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <h2 style="margin:0;">🛒 Магазин зацепера</h2>
+      <button class="btn-red" onclick="closeShop()">Закрыть</button>
+    </div>
+    <h3>🚂 Поезда</h3>
+    <div id="trainShop"></div>
+    <h3>🧤 Перчатки и снаряжение</h3>
+    <div id="gearShop"></div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+const TRAINS = [
+  { id: 0, name: 'Товарняк', price: 0, maxSpeed: 90, accel: 0.08, coinRate: 0.15, color: '#475569', stripe: '#94a3b8' },
+  { id: 1, name: 'Обычный Сапсан', price: 0, maxSpeed: 220, accel: 0.14, coinRate: 0.30, color: '#e2e8f0', stripe: '#dc2626' },
+  { id: 2, name: 'Сапсан-Экспресс', price: 800, maxSpeed: 280, accel: 0.24, coinRate: 0.55, color: '#f8fafc', stripe: '#2563eb' },
+  { id: 3, name: 'Золотой Сапсан', price: 2500, maxSpeed: 350, accel: 0.35, coinRate: 1.0, color: '#facc15', stripe: '#b45309' },
+  { id: 4, name: 'Гипер-Сапсан X', price: 6000, maxSpeed: 450, accel: 0.5, coinRate: 1.8, color: '#0f172a', stripe: '#22d3ee' }
+];
+
+const GLOVES = [
+  { id: 0, name: 'Обычные', price: 0, grip: 0.0, rubber: false, desc: 'Базовый хват' },
+  { id: 1, name: 'Зелёные х/б', price: 250, grip: 0.06, rubber: false, desc: '-6% риска сорваться' },
+  { id: 2, name: 'Красные рабочие', price: 600, grip: 0.12, rubber: false, desc: '-12% риска сорваться' },
+  { id: 3, name: 'Резиновые (1000В)', price: 1200, grip: 0.15, rubber: true, desc: '0% шанса удара током от пантографа!' },
+  { id: 4, name: 'Золотые перчатки', price: 3000, grip: 0.24, rubber: true, desc: 'Защита от тока + супер-хват (-24% риска)' },
+  { id: 5, name: 'Титан-Магнит', price: 7000, grip: 0.33, rubber: true, desc: 'Почти невозможно сорваться (-33% риска)' }
+];
+
+let state = {
+  coins: 150,
+  trainId: 1,
+  ownedTrains:,
+  gloveId: 0,
+  ownedGloves:,
+  hasRope: false,
+  hardcore: false,
+  speed: 0,
+  phase: 'accel', // accel, cruise, brake, station
+  phaseTimer: 0,
+  pigY: 0,
+  pigVy: 0,
+  pigRot: 0,
+  pigSpin: 0,
+  flying: false,
+  flyX: 0,
+  flyY: 0,
+  flyVx: 0,
+  flyVy: 0,
+  hiding: false,
+  inspectorX: -100,
+  inspectorActive: false,
+  pantoShake: 0,
+  shockTimer: 0,
+  bgOffset: 0,
+  msg: '',
+  msgTimer: 0
+};
+
+function showMsg(text, time = 150) {
+  state.msg = text;
+  state.msgTimer = time;
+}
+
+function toggleHard() {
+  state.hardcore = !state.hardcore;
+  const btn = document.getElementById('hardBtn');
+  btn.textContent = state.hardcore ? '💀 Хардкор: ВКЛ' : '💀 Хардкор: ВЫКЛ';
+  btn.className = state.hardcore ? 'btn-red' : '';
+  showMsg(state.hardcore ? 'ХАРДКОР ВКЛЮЧЕН! Падение обнулит всё!' : 'Хардкор выключен');
+}
+
+function failRun(reason) {
+  if (state.flying) return;
+  state.flying = true;
+  state.flyX = canvas.width * 0.35;
+  state.flyY = canvas.height * 0.62;
+  state.flyVx = -4 - state.speed * 0.03;
+  state.flyVy = -9;
+  showMsg(reason, 220);
+
+  setTimeout(() => {
+    if (state.hardcore) {
+      state.coins = 150;
+      state.trainId = 1;
+      state.ownedTrains =;
+      state.gloveId = 0;
+      state.ownedGloves =;
+      state.hasRope = false;
+      showMsg('💀 ХАРДКОР: Весь прогресс сброшен!', 240);
+    } else {
+      state.coins = 150;
+      showMsg('💥 Свинка слетела! Баланс сброшен до 150 монет.', 220);
+    }
+    state.flying = false;
+    state.pigY = 0;
+    state.pigVy = 0;
+    state.pigRot = 0;
+    state.pigSpin = 0;
+    state.speed = 40;
+    state.phase = 'accel';
+    state.phaseTimer = 0;
+    state.inspectorActive = false;
+  }, 2200);
+}
+
+function doTrick(type, reward, baseRisk) {
+  if (state.flying || state.hiding) return;
+  if (state.pigY < 0) return; // уже в прыжке
+  const glove = GLOVES[state.gloveId];
+  const speedPenalty = (state.speed / 450) * 0.15;
+  const finalRisk = Math.max(0.02, baseRisk + speedPenalty - glove.grip);
+
+  state.pigVy = type === 'jump' ? -11 : (type === 'salto' ? -14 : -17);
+  state.pigSpin = type === 'jump' ? 0.12 : (type === 'salto' ? 0.35 : 0.55);
+
+  if (Math.random() < finalRisk) {
+    setTimeout(() => failRun('💨 Сдуло ветром во время трюка!'), 350);
+  } else {
+    state.coins += reward;
+    showMsg(`✨ Трюк удался! +${reward} монет`, 90);
+  }
+}
+
+function shakePantograph() {
+  if (state.flying || state.hiding) return;
+  if (!state.hasRope) {
+    showMsg('❌ Нужна верёвка из магазина (1500 монет)!', 140);
+    return;
+  }
+  state.pantoShake = 30;
+  const glove = GLOVES[state.gloveId];
+  const shockChance = glove.rubber ? 0 : 0.5;
+
+  if (Math.random() < shockChance) {
+    state.shockTimer = 35;
+    failRun('⚡ УДАРИЛО ТОКОМ ОТ ПАНТОГРАФА! Нужны резиновые перчатки!');
+  } else {
+    const bonus = 40;
+    state.coins += bonus;
+    showMsg(`⚡ Тряска пантографа! +${bonus} монет`, 90);
+  }
+}
+
+const hideBtn = document.getElementById('hideBtn');
+hideBtn.addEventListener('mousedown', () => { state.hiding = true; hideBtn.classList.add('holding'); });
+hideBtn.addEventListener('mouseup', () => { state.hiding = false; hideBtn.classList.remove('holding'); });
+hideBtn.addEventListener('mouseleave', () => { state.hiding = false; hideBtn.classList.remove('holding'); });
+hideBtn.addEventListener('touchstart', (e) => { e.preventDefault(); state.hiding = true; hideBtn.classList.add('holding'); });
+hideBtn.addEventListener('touchend', (e) => { e.preventDefault(); state.hiding = false; hideBtn.classList.remove('holding'); });
+
+function openShop() {
+  renderShop();
+  document.getElementById('modal').style.display = 'flex';
+}
+function closeShop() {
+  document.getElementById('modal').style.display = 'none';
+}
+
+function buyTrain(id) {
+  const t = TRAINS[id];
+  
